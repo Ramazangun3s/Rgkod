@@ -1,0 +1,102 @@
+# id_finder.py - Sadece Gizli Kanal ID'sini Bulur
+
+from pyrogram import Client, filters
+import os
+import sys
+import asyncio
+import re
+
+# --- ⚠️ ÇEVRE DEĞİŞKENLERİNDEN BİLGİ ALIMI ⚠️ ---
+# API_ID ve API_HASH'ı terminalde export komutu ile ayarladığınızdan emin olun.
+
+try:
+    # API ID ve HASH'ı çevre değişkenlerinden alıyoruz
+    api_id_str = os.environ.get("API_ID")
+    api_hash_str = os.environ.get("API_HASH")
+    
+    if not api_id_str or not api_hash_str:
+        # Eğer değişkenler yoksa, kullanıcıyı uyarıp çıkıyoruz
+        raise ValueError("API_ID veya API_HASH çevre değişkenleri ayarlanmadı.")
+        
+    API_ID = int(api_id_str)
+    API_HASH = api_hash_str
+    
+except (TypeError, ValueError) as e:
+    print("\n" + "="*60)
+    print("--- ❌ KRİTİK HATA: API BİLGİLERİ GEÇERSİZ ---")
+    print("Lütfen API_ID ve API_HASH'ı terminalde doğru ayarlayın.")
+    print("="*60 + "\n")
+    sys.exit(1)
+    
+SESSION_NAME = "my_id_session" 
+
+# Userbot Client'ı başlatılıyor
+app = Client(
+    SESSION_NAME,
+    api_id=API_ID,
+    api_hash=API_HASH
+)
+
+# Güvenli kapatma için yardımcı fonksiyon
+async def safe_stop_client(client):
+    """Client'ı güvenli bir şekilde durdurur."""
+    # Küçük bir gecikme ekleyerek mevcut görevlerin bitmesini sağlıyoruz
+    await asyncio.sleep(1) 
+    await client.stop()
+
+@app.on_message(filters.me & filters.private)
+async def find_channel_id_by_link(client, message):
+    """
+    Kullanım: Kendi hesabınızdan (Saved Messages veya özel sohbet),
+    /findid [davet_linki] şeklinde gönderin. 
+    """
+    
+    parts = message.text.split()
+    
+    if parts[0].lower() == "/findid" and len(parts) == 2:
+        invite_link = parts[1].strip()
+        
+        # Linkten sadece token kısmını ayıklama (t.me/joinchat/...)
+        match = re.search(r'joinchat/([a-zA-Z0-9_-]+)', invite_link)
+        if match:
+            # Davet linkini Pyrogram'ın tanıdığı formata getiriyoruz
+            invite_link = match.group(0) 
+
+        print(f"\n[INFO] Davet linki ile ID aranıyor: {invite_link}")
+        
+        try:
+            # Kanala katılıyor (ID'yi almak için)
+            chat_info = await client.join_chat(invite_link)
+            channel_id = chat_info.id
+            
+            # Sonucu terminale yazdırıyor
+            print("\n" * 2)
+            print("="*60)
+            print(f"✅ GİZLİ KANAL ID'Sİ BAŞARIYLA BULUNDU:")
+            print(f"   >>> {channel_id} <<<")
+            print("="*60)
+            print("\n")
+            
+            # --- 🛑 GÜVENLİ KAPATMA ADIMI ---
+            # RuntimeError hatasını önlemek için kapatma görevini zamanlıyoruz.
+            asyncio.create_task(safe_stop_client(client))
+            
+            # İsteğe bağlı: Kanaldan ayrıl
+            try:
+                print(f"[INFO] Kanaldan ayrılınıyor...")
+                # leave_chat'i durdurmadan önce çağırabiliriz
+                await client.leave_chat(channel_id) 
+            except Exception as e:
+                print(f"[UYARI] Kanaldan ayrılırken hata oluştu: {e}")
+                pass 
+
+        except Exception as e:
+            print(f"\n[HATA] Kanal ID'si bulunamadı veya katılamadı: {e}")
+            # Hata durumunda da güvenli kapatmayı planlıyoruz
+            asyncio.create_task(safe_stop_client(client))
+
+
+if __name__ == "__main__":
+    print("\n[INFO] ID Bulucu başlatılıyor ve Telegram bağlantısı bekleniyor...")
+    app.run()
+
